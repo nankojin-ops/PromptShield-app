@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PromptShield — ローカル個人情報・機密マスキング＆復元</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">PS</div>
+        <div>
+          <h1 class="brand-title">PromptShield</h1>
+          <p class="brand-sub">AI入力前の個人情報・機密情報を完全ローカルで保護</p>
+        </div>
+      </div>
+
+      <div class="status-group">
+        <span class="pill pill-local">
+          <span class="dot-local" aria-hidden="true"></span>
+          完全ローカル動作中（外部送信ゼロ）
+        </span>
+        <span id="session-timer-pill" class="pill pill-session" hidden>
+          復元セッション有効: <strong id="session-timer-value">00:00</strong>
+        </span>
+        <button id="btn-purge-all" type="button" class="btn btn-danger-outline btn-sm">
+          全データ即時消去
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="global-toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <nav class="tabs" role="tablist" aria-label="機能切替">
+      <button id="tab-btn-mask" type="button" class="tab-btn is-active" role="tab" aria-selected="true" aria-controls="panel-mask">
+        テキストをマスキング
+      </button>
+      <button id="tab-btn-unmask" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-unmask">
+        AI回答を復元
+      </button>
+      <button id="tab-btn-file" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-file">
+        ファイルをマスキング
+      </button>
+    </nav>
+
+    <section class="card settings-card" aria-label="マスキング共通設定">
+      <div class="settings-top">
+        <div class="control-block">
+          <span class="control-label">プリセット</span>
+          <div id="preset-buttons" class="segmented" role="group" aria-label="検出プリセット"></div>
+        </div>
+
+        <div class="control-block">
+          <span class="control-label">置換モード</span>
+          <div class="segmented" role="group" aria-label="置換モード">
+            <button id="mode-placeholder" type="button" class="seg-btn is-active" data-mode="placeholder">
+              プレースホルダ（復元可）
+            </button>
+            <button id="mode-redacted" type="button" class="seg-btn" data-mode="redacted">
+              固定伏せ字 [REDACTED]
+            </button>
+          </div>
+        </div>
+
+        <label class="toggle-inline">
+          <input id="chk-exclude-loopback" type="checkbox" checked autocomplete="off">
+          <span>ループバックIP（127.0.0.0/8）を除外</span>
+        </label>
+      </div>
+
+      <div class="category-grid" id="category-toggles" aria-label="検出カテゴリ切替"></div>
+
+      <details class="advanced-rules">
+        <summary>カスタムNGワード / 許可リスト（Allowlist）設定</summary>
+        <div class="advanced-grid">
+          <div class="field-group">
+            <div class="field-header">
+              <label for="input-custom-terms">カスタムNGワード（1行1件、社名・案件名など）</label>
+              <label class="toggle-mini">
+                <input id="chk-custom-case" type="checkbox" autocomplete="off">
+                <span>大文字小文字を区別</span>
+              </label>
+            </div>
+            <textarea
+              id="input-custom-terms"
+              rows="3"
+              placeholder="例:&#10;株式会社サンプル&#10;ProjectApollo"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="off"
+            ></textarea>
+          </div>
+          <div class="field-group">
+            <label for="input-allowlist">許可リスト（Allowlist・1行1件、完全一致またはドメイン）</label>
+            <textarea
+              id="input-allowlist"
+              rows="3"
+              placeholder="例:&#10;public@example.test&#10;example.test"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="off"
+            ></textarea>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section id="panel-mask" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-mask">
+      <div class="split-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>元テキスト入力</h2>
+            <div class="header-actions">
+              <button id="btn-insert-sample" type="button" class="btn btn-secondary btn-sm">
+                サンプルデータを投入
+              </button>
+              <button id="btn-clear-input" type="button" class="btn btn-ghost btn-sm">
+                入力クリア
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="mask-input"
+            class="code-area"
+            rows="12"
+            placeholder="AIに入力する前に、メール・ログ・コード・設定テキストをここへ貼り付けてください。"
+            autocomplete="off"
+            spellcheck="false"
+            autocapitalize="off"
+          ></textarea>
+          <div class="input-footer">
+            <div class="byte-gauge-wrap">
+              <div class="byte-gauge-track">
+                <div id="mask-byte-bar" class="byte-gauge-bar"></div>
+              </div>
+              <span id="mask-byte-label" class="muted">0 B / 1.00 MiB</span>
+            </div>
+            <button id="btn-run-mask" type="button" class="btn btn-primary">
+              マスキングを実行
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>マスキング結果</h2>
+            <div class="header-actions">
+              <button id="btn-copy-masked" type="button" class="btn btn-secondary btn-sm" disabled>
+                コピー
+              </button>
+              <button id="btn-download-masked" type="button" class="btn btn-secondary btn-sm" disabled>
+                ダウンロード
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="mask-output"
+            class="code-area output-area"
+            rows="12"
+            readonly
+            placeholder="ここにマスキング済みテキストが表示されます。"
+            autocomplete="off"
+            spellcheck="false"
+            autocapitalize="off"
+          ></textarea>
+          <div class="summary-bar">
+            <span id="mask-total-summary" class="muted">未実行</span>
+            <div id="mask-category-badges" class="badge-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="mask-detections-card" class="card detections-card" hidden>
+        <div class="card-header">
+          <div>
+            <h2>検出一覧（個別除外して再マスク）</h2>
+            <p class="muted small-note">
+              元の値はデフォルトで伏せ表示しています。除外は衝突解決前に適用されるため、上位項目を除外すると下位カテゴリが再評価される場合があります。
+            </p>
+          </div>
+          <div class="header-actions">
+            <span id="mask-applied-excluded-badge" class="pill pill-session" hidden></span>
+            <button id="btn-reset-excluded-text" type="button" class="btn btn-ghost btn-sm" hidden>
+              除外をすべて解除
+            </button>
+            <button id="btn-remask-text" type="button" class="btn btn-primary btn-sm">
+              除外設定で再マスク
+            </button>
+          </div>
+        </div>
+        <p id="mask-rows-limit-note" class="notice-inline" hidden></p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>除外</th>
+                <th>カテゴリ</th>
+                <th>プレースホルダ</th>
+                <th>件数</th>
+                <th>元の値（伏せ表示）</th>
+                <th>表示</th>
+              </tr>
+            </thead>
+            <tbody id="mask-detections-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-unmask" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-unmask" hidden>
+      <div class="card">
+        <div class="card-header">
+          <h2>復元セッション情報</h2>
+          <button id="btn-delete-session" type="button" class="btn btn-danger-outline btn-sm" disabled>
+            セッションを破棄
+          </button>
+        </div>
+        <div class="session-id-row">
+          <label for="unmask-session-id">有効セッション ID（UUID v4）</label>
+          <input
+            id="unmask-session-id"
+            type="text"
+            class="text-input mono"
+            placeholder="マスキング実行後に自動セットされます"
+            autocomplete="off"
+            spellcheck="false"
+            autocapitalize="off"
+          >
+        </div>
+        <p class="muted small-note">
+          対応表はメモリ上にのみ一時保持されます。シングルパス置換により、連鎖置換や二重置換なしで安全に復元します。
+        </p>
+      </div>
+
+      <div class="split-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>AI回答テキスト入力</h2>
+            <button id="btn-copy-from-masked" type="button" class="btn btn-ghost btn-sm">
+              マスク結果を転記
+            </button>
+          </div>
+          <textarea
+            id="unmask-input"
+            class="code-area"
+            rows="11"
+            placeholder="プレースホルダを含むAIの回答をここへ貼り付けてください。"
+            autocomplete="off"
+            spellcheck="false"
+            autocapitalize="off"
+          ></textarea>
+          <div class="input-footer">
+            <span id="unmask-input-hint" class="muted">入力上限: 1.00 MiB</span>
+            <button id="btn-run-unmask" type="button" class="btn btn-primary">
+              元の値へ復元
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>復元結果</h2>
+            <div class="header-actions">
+              <button id="btn-copy-restored" type="button" class="btn btn-secondary btn-sm" disabled>
+                コピー
+              </button>
+              <button id="btn-download-restored" type="button" class="btn btn-secondary btn-sm" disabled>
+                ダウンロード
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="unmask-output"
+            class="code-area output-area"
+            rows="11"
+            readonly
+            placeholder="ここに復元結果が表示されます。"
+            autocomplete="off"
+            spellcheck="false"
+            autocapitalize="off"
+          ></textarea>
+          <div class="summary-bar">
+            <span id="unmask-summary" class="muted">未実行</span>
+          </div>
+          <div id="unmask-unmatched-box" class="unmatched-box" hidden>
+            <strong id="unmask-unmatched-title">未一致プレースホルダ</strong>
+            <div id="unmask-unmatched-chips" class="chip-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-file" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-file" hidden>
+      <div class="card">
+        <div class="card-header">
+          <h2>ファイルアップロード / ドロップ</h2>
+          <span class="muted small-note">対応: .txt .csv .tsv .log .md .json .env .yaml .yml（上限 10 MiB）</span>
+        </div>
+
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="ファイルを選択またはドロップ">
+          <p class="dropzone-title">ここにファイルをドラッグ＆ドロップ</p>
+          <p class="muted">またはクリックしてローカルファイルを選択（ディスクには一切保存されません）</p>
+          <input
+            id="file-input"
+            type="file"
+            class="visually-hidden"
+            accept=".txt,.csv,.tsv,.log,.md,.json,.env,.yaml,.yml"
+            autocomplete="off"
+          >
+        </div>
+
+        <div id="file-selected-row" class="file-selected-row" hidden>
+          <div>
+            <strong id="file-selected-name"></strong>
+            <span id="file-selected-size" class="muted"></span>
+          </div>
+          <div class="header-actions">
+            <button id="btn-clear-file" type="button" class="btn btn-ghost btn-sm">選択解除</button>
+            <button id="btn-run-file-mask" type="button" class="btn btn-primary">
+              ファイルをマスキング
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="file-result-card" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2>ファイル処理結果</h2>
+            <p id="file-meta-line" class="muted small-note"></p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-copy-file-result" type="button" class="btn btn-secondary btn-sm">
+              コピー
+            </button>
+            <button id="btn-download-file-result" type="button" class="btn btn-primary btn-sm">
+              マスキング済みをダウンロード
+            </button>
+          </div>
+        </div>
+        <div id="file-category-badges" class="badge-list mb-sm"></div>
+        <textarea
+          id="file-masked-output"
+          class="code-area output-area"
+          rows="10"
+          readonly
+          autocomplete="off"
+          spellcheck="false"
+          autocapitalize="off"
+        ></textarea>
+      </div>
+
+      <div id="file-detections-card" class="card detections-card" hidden>
+        <div class="card-header">
+          <div>
+            <h2>検出一覧（ファイル個別除外して再マスク）</h2>
+            <p class="muted small-note">
+              除外は衝突解決前に適用されるため、上位項目を除外すると下位カテゴリが再評価される場合があります。
+            </p>
+          </div>
+          <div class="header-actions">
+            <span id="file-applied-excluded-badge" class="pill pill-session" hidden></span>
+            <button id="btn-reset-excluded-file" type="button" class="btn btn-ghost btn-sm" hidden>
+              除外をすべて解除
+            </button>
+            <button id="btn-remask-file" type="button" class="btn btn-primary btn-sm">
+              除外設定で再マスク
+            </button>
+          </div>
+        </div>
+        <p id="file-rows-limit-note" class="notice-inline" hidden></p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>除外</th>
+                <th>カテゴリ</th>
+                <th>プレースホルダ</th>
+                <th>件数</th>
+                <th>元の値（伏せ表示）</th>
+                <th>表示</th>
+              </tr>
+            </thead>
+            <tbody id="file-detections-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>PromptShield — 入力データ・ファイル・対応表はすべてメモリ上のみで処理され、終了時または有効期限切れで自動消去されます。</p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
