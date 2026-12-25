@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "artifactsRoot": "artifacts/agent-quality",
+  "templatesDir": "TEMPLATES",
+  "protectedBranches": ["main", "master"],
+  "branchPrefix": "agent/",
+  "defaultRemote": "origin",
+  "maxRemediationCycles": 3,
+  "maxStopContinuations": 5,
+  "maxRepeatedStopReason": 2,
+  "maxConsecutiveGateFailures": 5,
+  "gitignoreEntries": [
+    "review.diff",
+    "**/review.diff",
+    "artifacts/agent-quality/"
+  ],
+  "blockedStagePatterns": [
+    "(^|/)review\\.diff$",
+    "^artifacts/agent-quality/",
+    "(^|/)\\.env($|\\.(?!example$|sample$|template$))",
+    "\\.(pem|key|p12|pfx)$",
+    "(^|/)(id_rsa|id_ed25519|credentials\\.json)$"
+  ],
+  "defaultPassDecision": "allow"
+}

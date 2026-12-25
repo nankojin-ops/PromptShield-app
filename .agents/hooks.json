@@ -1,0 +1,43 @@
+{
+  "quality-harness": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node -e \"const fs=require('fs'),u=require('url');const p=fs.existsSync('.agents/harness/hooks/session-start.mjs')?'.agents/harness/hooks/session-start.mjs':'harness/hooks/session-start.mjs';import(u.pathToFileURL(p).href)\"",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const fs=require('fs'),u=require('url');const p=fs.existsSync('.agents/harness/hooks/pre-tool-use.mjs')?'.agents/harness/hooks/pre-tool-use.mjs':'harness/hooks/pre-tool-use.mjs';import(u.pathToFileURL(p).href)\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const fs=require('fs'),u=require('url');const p=fs.existsSync('.agents/harness/hooks/post-tool-use.mjs')?'.agents/harness/hooks/post-tool-use.mjs':'harness/hooks/post-tool-use.mjs';import(u.pathToFileURL(p).href)\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node -e \"const fs=require('fs'),u=require('url');const p=fs.existsSync('.agents/harness/hooks/stop-gate.mjs')?'.agents/harness/hooks/stop-gate.mjs':'harness/hooks/stop-gate.mjs';import(u.pathToFileURL(p).href)\"",
+        "timeout": 15
+      }
+    ]
+  }
+}
