@@ -6,6 +6,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import run as run_module
@@ -99,9 +100,12 @@ def test_tst083_start_sh_lf_executable_and_syntax() -> None:
     sh_path = REPO_ROOT / "start.sh"
     raw = sh_path.read_bytes()
     assert b"\r" not in raw
-    assert os.access(sh_path, os.X_OK)
-    res = subprocess.run(["bash", "-n", str(sh_path)], capture_output=True, text=True, check=False)
-    assert res.returncode == 0, res.stderr
+    if sys.platform != "win32":
+        assert os.access(sh_path, os.X_OK)
+        res = subprocess.run(
+            ["bash", "-n", str(sh_path)], capture_output=True, text=True, check=False
+        )
+        assert res.returncode == 0, res.stderr
     text = raw.decode("utf-8")
     assert "set -euo pipefail" in text
     assert "import fastapi, uvicorn, python_multipart" in text
