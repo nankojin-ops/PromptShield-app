@@ -1,0 +1,65 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [main, "agent/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: 依存パッケージインストール
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: 構文コンパイル検査
+        run: python -m compileall -q app tests run.py
+      - name: Ruff 静的解析
+        run: ruff check app tests run.py
+      - name: start.sh 構文検査
+        run: bash -n start.sh
+      - name: 改行コード検査
+        run: |
+          python -c "
+          from pathlib import Path
+          bat = Path('start.bat').read_bytes()
+          assert b'\r\n' in bat and b'\n' not in bat.replace(b'\r\n', b''), 'start.bat must use CRLF'
+          for p in [Path('start.sh'), Path('run.py'), *Path('app').rglob('*.py'), *Path('tests').rglob('*.py')]:
+              assert b'\r' not in p.read_bytes(), f'{p} must use LF'
+          "
+      - name: pytest 実行
+        run: pytest -v
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 依存パッケージインストール
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: 構文コンパイル検査
+        run: python -m compileall -q app tests run.py
+      - name: Ruff 静的解析
+        run: ruff check app tests run.py
+      - name: start.bat CRLF 検査
+        shell: python {0}
+        run: |
+          from pathlib import Path
+          bat = Path("start.bat").read_bytes()
+          assert b"\r\n" in bat and b"\n" not in bat.replace(b"\r\n", b""), "start.bat must use CRLF"
+      - name: pytest 実行
+        run: pytest -v
